@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BEP-20 Crypto Dashboard</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #121212; color: #fff; padding: 20px; max-width: 1000px; margin: 0 auto; }
+        .card { background: #1e1e1e; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #333; }
+        h2, h3 { color: #00ffcc; margin-top: 0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #333; }
+        th { background: #252525; color: #00ffcc; font-size: 14px; text-transform: uppercase; }
+        .profit { color: #00ff88; font-weight: bold; }
+        .loss { color: #ff3366; font-weight: bold; }
+        .flex-form { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 15px; }
+        input, button { padding: 10px; background: #252525; border: 1px solid #444; color: #fff; border-radius: 4px; }
+        button { background: #00ffcc; color: #121212; font-weight: bold; cursor: pointer; border: none; }
+        button:hover { background: #00ccaa; }
+    </style>
+</head>
+<body>
+
+    <h2>BEP-20 Portfolio Tracker (USDT)</h2>
+    
+    <!-- Live Portfolio Table -->
+    <div class="card">
+        <h3>Live Balances</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Coin</th>
+                    <th>Deposited</th>
+                    <th>Assets Owned</th>
+                    <th>Live Price</th>
+                    <th>Current Value</th>
+                    <th>Net Profit</th>
+                    <th>Total ROI</th>
+                </tr>
+            </thead>
+            <tbody id="portfolio-rows">
+                <tr><td colspan="7">Loading live market data...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Daily Percentage Tracker Log -->
+    <div class="card">
+        <h3>Daily Percentage Tracking Log</h3>
+        <form class="flex-form" id="log-form">
+            <input type="date" id="log-date" required>
+            <input type="number" step="0.01" id="log-value" placeholder="Total Portfolio Value (USDT)" required>
+            <button type="submit">Log Today's Value</button>
+        </form>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Total Portfolio Value</th>
+                    <th>Daily Profit/Loss</th>
+                    <th>Daily % Change</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="log-rows">
+                <!-- Logged rows will appear here -->
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        // 1. UPDATE YOUR PERSONAL BALANCES HERE
+        const portfolio = [
+            { id: "binancecoin", name: "BNB", deposited: 1000, owned: 1.63 },
+            { id: "pancakeswap-token", name: "CAKE", deposited: 500, owned: 175.4 }
+        ];
+
+        // 2. LIVE PRICE AND ROI LOGIC
+        async function fetchPrices() {
+            const ids = portfolio.map(coin => coin.id).join(',');
+            try {
+                const response = await fetch(`https://coingecko.com{ids}&vs_currencies=usd`);
+                const prices = await response.json();
+                const tbody = document.getElementById("portfolio-rows");
+                tbody.innerHTML = "";
+
+                portfolio.forEach(coin => {
+                    const livePrice = prices[coin.id]?.usd || 0;
+                    const currentValue = coin.owned * livePrice;
+                    const netProfit = currentValue - coin.deposited;
+                    const roi = (netProfit / coin.deposited) * 100;
+                    const cssClass = netProfit >= 0 ? "profit" : "loss";
+                    const sign = netProfit >= 0 ? "+" : "";
+
+                    tbody.innerHTML += `
+                        <tr>
+                            <td><strong>${coin.name}</strong></td>
+                            <td>${coin.deposited.toFixed(2)} USDT</td>
+                            <td>${coin.owned}</td>
+                            <td>$${livePrice.toLocaleString()}</td>
+                            <td>${currentValue.toFixed(2)} USDT</td>
+                            <td class="${cssClass}">${sign}${netProfit.toFixed(2)} USDT</td>
+                            <td class="${cssClass}">${sign}${roi.toFixed(2)}%</td>
+                        </tr>
+                    `;
+                });
+            } catch (error) {
+                console.error("API Error:", error);
+            }
+        }
+
+        // 3. LOCALSTORAGE DAILY LOGGING SYSTEM
+        const logForm = document.getElementById('log-form');
+        let dailyLogs = JSON.parse(localStorage.getItem('cryptoDailyLogs')) || [];
+
+        // Set today's date automatically in the input
+        document.getElementById('log-date').value = new Date().toISOString().split('T')[0];
+
+        logForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const date = document.getElementById('log-date').value;
+            const value = parseFloat(document.getElementById('log-value').value);
+
+            // Remove duplicate date if it exists
+            dailyLogs = dailyLogs.filter(log => log.date !== date);
+            dailyLogs.push({ date, value });
+            dailyLogs.sort((a, b) => new Date(a.date) - new Date(b.date)); // Sort chronologically
+
+            localStorage.setItem('cryptoDailyLogs', JSON.stringify(dailyLogs));
+            displayLogs();
+            logForm.reset();
+            document.getElementById('log-date').value = new Date().toISOString().split('T')[0];
+        });
+
+        function deleteLog(index) {
+            dailyLogs.splice(index, 1);
+            localStorage.setItem('cryptoDailyLogs', JSON.stringify(dailyLogs));
+            displayLogs();
+        }
+
+        function displayLogs() {
+            const tbody = document.getElementById('log-rows');
+            tbody.innerHTML = "";
+
+            dailyLogs.forEach((log, index) => {
+                let pnlText = "-";
+                let pctText = "-";
+                let cssClass = "";
+
+                // Calculate changes against the previous day's row
+                if (index > 0) {
+                    const prevValue = dailyLogs[index - 1].value;
+                    const pnl = log.value - prevValue;
+                    const pct = (pnl / prevValue) * 100;
+                    cssClass = pnl >= 0 ? "profit" : "loss";
+                    const sign = pnl >= 0 ? "+" : "";
+                    
+                    pnlText = `${sign}${pnl.toFixed(2)} USDT`;
+                    pctText = `${sign}${pct.toFixed(2)}%`;
+                }
+
+                tbody.innerHTML += `
+                    <tr>
+                        <td>${log.date}</td>
+                        <td>${log.value.toFixed(2)} USDT</td>
+                        <td class="${cssClass}">${pnlText}</td>
+                        <td class="${cssClass}">${pctText}</td>
+                        <td><button onclick="deleteLog(${index})" style="background:#ff3366; color:white; padding:4px 8px; font-size:12px;">X</button></td>
+                    </tr>
+                `;
+            });
+        }
+
+        // Initialize App
+        fetchPrices();
+        displayLogs();
+        setInterval(fetchPrices, 60000); // Auto-refresh prices every minute
+    </script>
+</body>
+</html>
